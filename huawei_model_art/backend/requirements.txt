@@ -1,0 +1,12 @@
+# Web server — NOT yet installed on this machine, run: pip install -r requirements.txt
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+
+# ML stack — already installed on the training machine (versions pinned to match).
+# torch/torchvision were built with +cu130; reuse the existing install for the demo.
+ultralytics==8.4.60
+torch>=2.4
+torchvision>=0.19
+opencv-python-headless>=4.9
+numpy>=1.26

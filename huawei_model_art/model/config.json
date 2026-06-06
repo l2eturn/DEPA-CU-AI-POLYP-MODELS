@@ -1,0 +1,54 @@
+{
+  "model_type": "PyTorch",
+  "model_algorithm": "object_detection",
+  "metrics": {
+    "f1": 0.8884,
+    "accuracy": 0.9368,
+    "precision": 0.8994,
+    "recall": 0.8776
+  },
+  "dependencies": [
+    {
+      "installer": "pip",
+      "packages": [
+        { "package_name": "opencv-python-headless" },
+        { "restraint": "EXACT", "package_version": "8.4.60", "package_name": "ultralytics" }
+      ]
+    }
+  ],
+  "apis": [
+    {
+      "url": "/",
+      "method": "post",
+      "request": {
+        "Content-type": "multipart/form-data",
+        "data": {
+          "type": "object",
+          "properties": {
+            "images": { "type": "file" }
+          }
+        }
+      },
+      "response": {
+        "Content-type": "application/json",
+        "data": {
+          "type": "object",
+          "properties": {
+            "total_polyps": { "type": "integer" },
+            "polyps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "box": { "type": "array", "items": { "type": "number" } },
+                  "confidence": { "type": "number" },
+                  "area_pct_of_frame": { "type": "number" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

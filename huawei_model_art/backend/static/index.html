@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PolypDB CADe System — Computer-Aided Polyp Detection</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            primary: '#0EA5E9',
+            adenoma: '#EF4444',
+            hyperplastic: '#22C55E',
+          },
+          boxShadow: {
+            card: '0 1px 2px 0 rgba(15,23,42,0.04), 0 4px 16px -2px rgba(15,23,42,0.06)',
+            'card-hover': '0 4px 8px -2px rgba(15,23,42,0.08), 0 12px 28px -4px rgba(15,23,42,0.12)',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    html { scroll-behavior: smooth; }
+    body { font-family: 'Inter', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+    .tnum { font-variant-numeric: tabular-nums; }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spinner { animation: spin 0.9s linear infinite; }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-fade-up { animation: fadeUp 0.35s ease-out both; }
+    @keyframes softPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .status-pulse { animation: softPulse 1.4s ease-in-out infinite; }
+
+    .rail-scroll { scrollbar-width: thin; scrollbar-color: #CBD5E1 transparent; }
+    .rail-scroll::-webkit-scrollbar { height: 8px; }
+    .rail-scroll::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 9999px; }
+
+    /* range slider */
+    input[type=range] { accent-color: #0EA5E9; }
+
+    /* checkerboard backdrop so a transparent mask reads clearly */
+    .canvas-bg {
+      background-color: #0f172a;
+      background-image:
+        linear-gradient(45deg, #1e293b 25%, transparent 25%),
+        linear-gradient(-45deg, #1e293b 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #1e293b 75%),
+        linear-gradient(-45deg, transparent 75%, #1e293b 75%);
+      background-size: 22px 22px;
+      background-position: 0 0, 0 11px, 11px -11px, -11px 0;
+    }
+
+    [hidden] { display: none !important; }
+  </style>
+</head>
+
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- ============================== HEADER ============================== -->
+  <header class="bg-white border-b border-slate-200">
+    <div class="mx-auto max-w-[1200px] px-6 py-4 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="h-11 w-11 rounded-2xl bg-sky-50 ring-1 ring-sky-100 flex items-center justify-center text-2xl select-none">🔬</div>
+        <div>
+          <h1 class="text-xl font-semibold text-slate-800 leading-tight">PolypDB CADe System</h1>
+          <p class="text-sm text-slate-500">Computer-Aided Polyp Detection</p>
+        </div>
+      </div>
+      <div id="statusBadge"
+           class="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-sm font-medium text-slate-500 transition-colors">
+        <span id="statusDot" class="h-2.5 w-2.5 rounded-full bg-slate-300 status-pulse"></span>
+        <span id="statusText">Connecting...</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="mx-auto max-w-[1200px] px-6 py-8">
+
+    <!-- ============================ STEP 1 — SETUP ============================ -->
+    <section id="stepSetup" class="animate-fade-up">
+      <div class="mb-6">
+        <h2 class="text-lg font-semibold text-slate-800">เริ่มการวิเคราะห์</h2>
+        <p class="text-sm text-slate-500 mt-1">เลือกประเภทภาพก่อน แล้วอัปโหลดภาพหรือวิดีโอจากการส่องกล้อง</p>
+      </div>
+
+      <!-- Modality selector -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-card p-6 mb-6">
+        <h3 class="text-sm font-semibold text-slate-700 mb-4">
+          เลือกประเภทภาพ (Imaging Modality) <span class="text-adenoma">*</span>
+        </h3>
+        <div id="modalityGroup" class="grid grid-cols-2 sm:grid-cols-5 gap-3 items-start"></div>
+        <p class="text-xs text-slate-500 mt-4">
+          กรุณาเลือกให้ตรงกับประเภทภาพจริง ระบบจะปรับ pipeline ให้เหมาะสมโดยอัตโนมัติ
+        </p>
+      </div>
+
+      <!-- Upload zone (locked until modality chosen) -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-card p-6">
+        <h3 class="text-sm font-semibold text-slate-700 mb-4">อัปโหลดไฟล์</h3>
+
+        <div id="dropZone"
+             class="relative rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50/60 px-6 py-12 text-center transition-colors cursor-pointer hover:border-sky-400 hover:bg-sky-50/40">
+          <input id="fileInput" type="file" accept=".mp4,.avi,.mov,.jpg,.jpeg,.png"
+                 class="absolute inset-0 h-full w-full opacity-0 cursor-pointer" />
+
+          <div id="dropEmpty" class="pointer-events-none flex flex-col items-center gap-3">
+            <div class="h-14 w-14 rounded-2xl bg-white ring-1 ring-slate-200 flex items-center justify-center text-2xl">⬆️</div>
+            <div>
+              <p class="text-base font-medium text-slate-700">ลากไฟล์มาวาง หรือ <span class="text-sky-600">คลิกเพื่อเลือก</span></p>
+              <p class="text-sm text-slate-400 mt-1">รองรับ .jpg, .png, .mp4, .avi, .mov · สูงสุด 100MB</p>
+            </div>
+          </div>
+
+          <div id="dropPreview" class="hidden flex-col items-center gap-3" hidden>
+            <img id="previewImg" class="hidden max-h-56 rounded-xl ring-1 ring-slate-200 object-contain" alt="preview" />
+            <div id="previewVideo" class="hidden items-center gap-3 rounded-xl bg-white ring-1 ring-slate-200 px-4 py-3">
+              <span class="text-2xl">🎞️</span>
+              <div class="text-left">
+                <p class="text-sm font-medium text-slate-700" id="previewVideoName"></p>
+                <p class="text-xs text-slate-400" id="previewVideoMeta"></p>
+              </div>
+            </div>
+            <button id="clearFileBtn" type="button"
+                    class="text-sm font-medium text-slate-500 hover:text-red-500 transition-colors">ลบไฟล์</button>
+          </div>
+
+          <!-- lock veil -->
+          <div id="uploadLock"
+               class="absolute inset-0 rounded-2xl bg-slate-100/80 backdrop-blur-[1px] flex items-center justify-center cursor-not-allowed">
+            <span class="inline-flex items-center gap-2 text-sm font-medium text-slate-500">
+              🔒 เลือกประเภทภาพ (modality) ก่อนจึงจะอัปโหลดได้
+            </span>
+          </div>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center gap-3">
+          <button id="sampleBtn" type="button"
+                  class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 hover:border-slate-300 transition">
+            📁 โหลดตัวอย่าง WLI
+          </button>
+          <span class="text-xs text-slate-400">ตั้ง modality = WLI และโหลดภาพตัวอย่างอัตโนมัติ</span>
+        </div>
+      </div>
+
+      <div class="mt-6 flex justify-end">
+        <button id="analyzeBtn" type="button" disabled
+                class="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-3 text-base font-semibold text-white shadow-card transition
+                       hover:bg-sky-600 active:scale-[0.99]
+                       disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 disabled:shadow-none">
+          🔍 วิเคราะห์ภาพ
+        </button>
+      </div>
+
+      <div id="setupError" class="hidden mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700" hidden></div>
+    </section>
+
+    <!-- ============================ STEP 2 — PROCESSING ============================ -->
+    <section id="stepProcessing" class="hidden" hidden>
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-card px-6 py-20">
+        <div class="flex flex-col items-center text-center gap-6">
+          <div class="relative h-16 w-16">
+            <div class="absolute inset-0 rounded-full border-4 border-slate-100"></div>
+            <div class="spinner absolute inset-0 rounded-full border-4 border-transparent border-t-primary"></div>
+          </div>
+          <div>
+            <p class="text-lg font-semibold text-slate-800">กำลังวิเคราะห์ภาพ...</p>
+            <p class="text-sm text-slate-500 mt-1">โปรดรอสักครู่ ระบบกำลังประมวลผล</p>
+          </div>
+          <div id="stageBadge"
+               class="inline-flex items-center gap-2 rounded-full bg-sky-50 px-4 py-2 text-sm font-medium text-sky-700 ring-1 ring-sky-100">
+            <span class="h-2 w-2 rounded-full bg-sky-500 status-pulse"></span>
+            <span id="stageText">กำลังส่งข้อมูล...</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================ STEP 3 — RESULT ============================ -->
+    <section id="stepResult" class="hidden" hidden>
+      <div class="mb-6 flex items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+          <h2 class="text-lg font-semibold text-slate-800">ผลการวิเคราะห์</h2>
+          <span id="resultModalityTag" class="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600"></span>
+        </div>
+        <button id="restartBtn" type="button"
+                class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 transition">
+          ↺ วิเคราะห์ใหม่
+        </button>
+      </div>
+
+      <!-- ---------- IMAGE RESULT ---------- -->
+      <div id="resultImage" class="hidden" hidden>
+        <div class="grid grid-cols-1 lg:grid-cols-5 gap-6">
+          <div class="lg:col-span-3">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-card overflow-hidden">
+              <div class="px-5 py-3 border-b border-slate-100">
+                <span class="text-sm font-semibold text-slate-700">ภาพ + Segmentation Overlay</span>
+              </div>
+              <div class="canvas-bg flex items-center justify-center p-3">
+                <canvas id="imgCanvas" class="max-h-[520px] w-auto max-w-full rounded-lg"></canvas>
+              </div>
+              <div class="px-5 py-4 border-t border-slate-100">
+                <div class="flex items-center justify-between mb-2">
+                  <label for="opacitySlider" class="text-sm font-medium text-slate-600">Segmentation Overlay</label>
+                  <span id="opacityLabel" class="text-sm font-medium text-slate-700 tnum">50%</span>
+                </div>
+                <input id="opacitySlider" type="range" min="0" max="100" value="50" class="w-full" />
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-2">
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-card p-5">
+              <div class="flex items-center gap-2 mb-1">
+                <span class="text-lg">📋</span>
+                <h3 class="text-base font-semibold text-slate-800">สรุปผล</h3>
+              </div>
+              <p id="imagePolypCount" class="text-sm font-medium text-slate-600 mb-4"></p>
+              <div id="imageLockedBox" class="hidden mb-4" hidden></div>
+              <div id="imagePolypList" class="space-y-3"></div>
+              <div id="imageDisclaimer" class="mt-5"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ---------- VIDEO RESULT ---------- -->
+      <div id="resultVideo" class="hidden" hidden>
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-card p-5 mb-6">
+          <div class="bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center">
+            <video id="videoPlayer" controls class="max-h-[440px] w-full bg-black"></video>
+          </div>
+          <div class="mt-5">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-sm font-semibold text-slate-700">Findings Timeline</h3>
+              <span id="videoDuration" class="text-xs text-slate-400 tnum"></span>
+            </div>
+            <div id="timelineBar" class="relative h-3 w-full rounded-full bg-slate-100 cursor-pointer ring-1 ring-slate-200"></div>
+            <div class="mt-3 flex items-center gap-4 text-xs text-slate-500">
+              <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-adenoma"></span>Adenoma</span>
+              <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-hyperplastic"></span>Hyperplastic</span>
+              <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-slate-400"></span>ตำแหน่ง (non-WLI)</span>
+            </div>
+          </div>
+          <div class="mt-5 border-t border-slate-100 pt-4">
+            <div class="flex items-center justify-between mb-2">
+              <label for="videoOpacitySlider" class="text-sm font-medium text-slate-600">Segmentation Overlay (keyframe cards)</label>
+              <span id="videoOpacityLabel" class="text-sm font-medium text-slate-700 tnum">50%</span>
+            </div>
+            <input id="videoOpacitySlider" type="range" min="0" max="100" value="50" class="w-full" />
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-card p-5">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-sm font-semibold text-slate-700">Keyframe Report</h3>
+            <span id="keyframeCount" class="text-xs text-slate-400"></span>
+          </div>
+          <div id="keyframeRail" class="rail-scroll flex gap-4 overflow-x-auto pb-3"></div>
+          <div id="videoDisclaimer" class="mt-5"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============================== MODAL ============================== -->
+  <div id="modal" class="hidden fixed inset-0 z-50 items-center justify-center p-4" hidden>
+    <div id="modalBackdrop" class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"></div>
+    <div class="relative w-full max-w-2xl rounded-2xl bg-white shadow-2xl animate-fade-up overflow-hidden">
+      <div class="flex items-center justify-between px-5 py-3.5 border-b border-slate-100">
+        <h3 id="modalTitle" class="text-base font-semibold text-slate-800">Frame</h3>
+        <button id="modalClose" type="button"
+                class="h-8 w-8 rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition flex items-center justify-center text-lg">✕</button>
+      </div>
+      <div class="canvas-bg flex items-center justify-center p-3">
+        <canvas id="modalCanvas" class="max-h-[55vh] w-auto max-w-full rounded-lg"></canvas>
+      </div>
+      <div class="px-5 py-4">
+        <div class="flex items-center justify-between mb-2">
+          <label for="modalOpacitySlider" class="text-sm font-medium text-slate-600">Segmentation Overlay</label>
+          <span id="modalOpacityLabel" class="text-sm font-medium text-slate-700 tnum">50%</span>
+        </div>
+        <input id="modalOpacitySlider" type="range" min="0" max="100" value="50" class="w-full mb-4" />
+        <p id="modalPolypCount" class="text-sm font-medium text-slate-600 mb-3"></p>
+        <div id="modalPolypList" class="space-y-2"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================== SCRIPT ============================== -->
+  <script>
+    const MODALITIES = [
+      ['WLI', 'White Light Imaging — แสงขาวมาตรฐาน รองรับการจำแนกชนิด polyp', true],
+      ['NBI', 'Narrow Band Imaging — เน้นเส้นเลือด', false],
+      ['BLI', 'Blue Light Imaging — เน้น texture ผิวเนื้อเยื่อ', false],
+      ['LCI', 'Linked Color Imaging — เพิ่มความต่างของสี', false],
+      ['FICE', 'Flexible Spectral Imaging — ประมวลผลดิจิทัล', false],
+    ];
+    const IMAGE_EXT = ['jpg', 'jpeg', 'png'];
+    const VIDEO_EXT = ['mp4', 'avi', 'mov'];
+    const MAX_BYTES = 100 * 1024 * 1024;
+
+    const RECOMMENDATION = {
+      Adenoma: 'ควรพิจารณาตัดออก',
+      Hyperplastic: 'สามารถสังเกตอาการได้',
+    };
+    const ERR = {
+      offline: 'ไม่สามารถเชื่อมต่อกับ server ได้ กรุณาตรวจสอบ backend',
+      noPolyp: 'ไม่พบ polyp ในภาพนี้ (confidence ต่ำกว่า threshold)',
+      badType: 'รองรับเฉพาะ .jpg .png .mp4 .avi .mov',
+      tooBig: 'ไฟล์ต้องมีขนาดไม่เกิน 100MB',
+    };
+
+    const state = {
+      modality: null,
+      file: null,
+      isVideo: false,
+      videoObjectUrl: null,
+      // image-result canvas context
+      img: { orig: null, mask: null, polyps: [], isWli: false },
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const show = (el) => { el.hidden = false; el.classList.remove('hidden'); };
+    const hide = (el) => { el.hidden = true; el.classList.add('hidden'); };
+    const fmtPct = (c) => `${Math.round(c * 100)}%`;
+    const fmtTime = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+    const extOf = (n) => (n.split('.').pop() || '').toLowerCase();
+    const loadImage = (b64, mime) => new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = rej;
+      im.src = `data:${mime};base64,${b64}`;
+    });
+
+    // ---- finding colours (frozen semantics) ----
+    function bboxColor(label) {
+      if (label === 'Adenoma') return '#EF4444';
+      if (label === 'Hyperplastic') return '#22C55E';
+      return '#FFFFFF'; // non-WLI / unclassified -> white
+    }
+    const findingDot = (l) => l === 'Adenoma' ? '🔴' : l === 'Hyperplastic' ? '🟢' : '⚪';
+
+    // ---- step navigation ----
+    function goStep(step) {
+      ['stepSetup', 'stepProcessing', 'stepResult'].forEach((id) => hide($(id)));
+      const t = $(step);
+      show(t);
+      t.classList.remove('animate-fade-up'); void t.offsetWidth; t.classList.add('animate-fade-up');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // ---- health ----
+    async function checkHealth() {
+      const dot = $('statusDot'), text = $('statusText'), badge = $('statusBadge');
+      const setBadge = (cls) => badge.className =
+        'inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors ' + cls;
+      try {
+        const data = await (await fetch('/api/health')).json();
+        if (data.status === 'ok' && data.models_loaded) {
+          dot.className = 'h-2.5 w-2.5 rounded-full bg-hyperplastic';
+          text.textContent = 'Models Ready';
+          setBadge('border-green-200 bg-green-50 text-green-700');
+        } else {
+          dot.className = 'h-2.5 w-2.5 rounded-full bg-slate-300 status-pulse';
+          text.textContent = 'Connecting...';
+          setBadge('border-slate-200 bg-slate-50 text-slate-500');
+        }
+      } catch (e) {
+        dot.className = 'h-2.5 w-2.5 rounded-full bg-adenoma';
+        text.textContent = 'Offline';
+        setBadge('border-red-200 bg-red-50 text-red-600');
+      }
+    }
+
+    // ---- modality selector ----
+    function renderModalities() {
+      const g = $('modalityGroup');
+      g.innerHTML = '';
+      MODALITIES.forEach(([m, tip, isWli]) => {
+        const cell = document.createElement('div');
+        cell.className = 'flex flex-col items-stretch gap-1.5';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.modality = m;
+        btn.title = tip;
+        btn.textContent = m;
+        btn.className = modalityClass(false);
+        btn.addEventListener('click', () => selectModality(m));
+        cell.appendChild(btn);
+        if (isWli) {
+          const badge = document.createElement('span');
+          badge.className = 'text-[11px] font-medium text-sky-600 text-center';
+          badge.textContent = '✦ รองรับจำแนกชนิด';
+          cell.appendChild(badge);
+        }
+        g.appendChild(cell);
+      });
+    }
+    function modalityClass(selected) {
+      const base = 'rounded-xl px-4 py-3 text-sm font-semibold border transition select-none';
+      return selected
+        ? `${base} bg-sky-50 text-sky-700 border-primary ring-1 ring-primary`
+        : `${base} bg-white text-slate-700 border-slate-300 hover:border-sky-400 hover:bg-sky-50/40`;
+    }
+    function selectModality(m) {
+      state.modality = m;
+      [...$('modalityGroup').querySelectorAll('button')].forEach((b) =>
+        b.className = modalityClass(b.dataset.modality === m));
+      setUploadLocked(false);
+      refreshAnalyzeBtn();
+    }
+
+    // ---- upload lock ----
+    function setUploadLocked(locked) {
+      const lock = $('uploadLock'), dz = $('dropZone'), input = $('fileInput');
+      if (locked) {
+        show(lock); lock.classList.add('flex');
+        input.disabled = true;
+        dz.classList.add('opacity-60');
+        dz.classList.remove('cursor-pointer', 'hover:border-sky-400', 'hover:bg-sky-50/40');
+      } else {
+        hide(lock);
+        input.disabled = false;
+        dz.classList.remove('opacity-60');
+        dz.classList.add('cursor-pointer', 'hover:border-sky-400', 'hover:bg-sky-50/40');
+      }
+    }
+
+    // ---- file handling ----
+    function handleFile(file) {
+      clearSetupError();
+      if (!file || !state.modality) return;
+      const ext = extOf(file.name);
+      const isImage = IMAGE_EXT.includes(ext), isVideo = VIDEO_EXT.includes(ext);
+      if (!isImage && !isVideo) { showSetupError(ERR.badType); return; }
+      if (file.size > MAX_BYTES) { showSetupError(ERR.tooBig); return; }
+      state.file = file;
+      state.isVideo = isVideo;
+      renderPreview(file, isVideo);
+      refreshAnalyzeBtn();
+    }
+    function renderPreview(file, isVideo) {
+      const img = $('previewImg'), vid = $('previewVideo');
+      hide($('dropEmpty'));
+      show($('dropPreview')); $('dropPreview').classList.add('flex');
+      if (isVideo) {
+        hide(img);
+        show(vid); vid.classList.add('flex');
+        $('previewVideoName').textContent = file.name;
+        $('previewVideoMeta').textContent = '';
+        const url = URL.createObjectURL(file);
+        const probe = document.createElement('video');
+        probe.preload = 'metadata';
+        probe.onloadedmetadata = () => {
+          $('previewVideoMeta').textContent = `ความยาว ${fmtTime(probe.duration || 0)}`;
+          URL.revokeObjectURL(url);
+        };
+        probe.src = url;
+      } else {
+        hide(vid);
+        show(img); img.classList.remove('hidden');
+        img.src = URL.createObjectURL(file);
+      }
+    }
+    function clearFile() {
+      state.file = null; state.isVideo = false;
+      $('fileInput').value = '';
+      show($('dropEmpty')); hide($('dropPreview'));
+      refreshAnalyzeBtn();
+    }
+    function refreshAnalyzeBtn() { $('analyzeBtn').disabled = !(state.modality && state.file); }
+    function showSetupError(m) { const e = $('setupError'); e.textContent = m; show(e); }
+    function clearSetupError() { hide($('setupError')); }
+
+    // ---- sample ----
+    async function loadSample() {
+      clearSetupError();
+      try {
+        const res = await fetch('/static/samples/sample_wli.jpg');
+        if (!res.ok) throw new Error();
+        const blob = await res.blob();
+        selectModality('WLI');
+        handleFile(new File([blob], 'sample_wli.jpg', { type: blob.type || 'image/jpeg' }));
+      } catch (e) {
+        showSetupError('ไม่พบไฟล์ตัวอย่าง (static/samples/sample_wli.jpg)');
+      }
+    }
+
+    // ---- analyze ----
+    let stageTimers = [];
+    function runStageMessages() {
+      stageTimers.forEach(clearTimeout); stageTimers = [];
+      const set = (t) => ($('stageText').textContent = t);
+      set('กำลังส่งข้อมูล...');
+      stageTimers.push(setTimeout(() => set('ตรวจจับ polyp (Model 1)...'), 700));
+      if (state.modality === 'WLI')
+        stageTimers.push(setTimeout(() => set('จำแนกชนิด polyp (Model 2)...'), 1900));
+    }
+    function stopStageMessages() { stageTimers.forEach(clearTimeout); stageTimers = []; }
+
+    async function analyze() {
+      if (!state.modality || !state.file) return;
+      goStep('stepProcessing');
+      runStageMessages();
+      const fd = new FormData();
+      fd.append('file', state.file);
+      fd.append('modality', state.modality);
+      let data;
+      try {
+        const res = await fetch('/api/analyze', { method: 'POST', body: fd });
+        if (!res.ok) throw new Error('http ' + res.status);
+        data = await res.json();
+      } catch (e) {
+        stopStageMessages(); goStep('stepSetup'); showSetupError(ERR.offline); return;
+      }
+      stopStageMessages();
+      if (data.type === 'video') await renderVideoResult(data);
+      else await renderImageResult(data);
+    }
+
+    // ---- shared bits ----
+    function disclaimerHTML() {
+      return `<div class="rounded-xl px-4 py-3 text-sm leading-relaxed" style="background:#FEF9C3;color:#713F12;">
+        <span class="font-semibold">⚠️ ระบบนี้เป็นเครื่องมือช่วยการตัดสินใจ (Decision Support) เท่านั้น</span><br/>
+        ไม่สามารถใช้แทนการวินิจฉัยของแพทย์ผู้เชี่ยวชาญได้
+        การยืนยันผลต้องอาศัย biopsy และการตรวจโดยแพทย์</div>`;
+    }
+    function lockedBoxHTML() {
+      return `<div class="rounded-xl px-4 py-3 text-sm leading-relaxed" style="background:#F1F5F9;color:#475569;">
+        <p class="font-semibold text-slate-700 mb-1">🔒 การจำแนกชนิดไม่พร้อมใช้งาน</p>
+        Dataset ที่ใช้ฝึก Model 2 เป็น WLI majority การจำแนกบนโหมดอื่นอาจไม่แม่นยำ
+        ผลแสดงเฉพาะตำแหน่ง polyp เท่านั้น</div>`;
+    }
+    function polypRowHTML(p, isWli, idx) {
+      const cls = isWli ? p.classification : null;
+      if (cls) {
+        const color = bboxColor(cls.label);
+        return `<div>
+          <p class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Polyp #${p.id ?? idx + 1}</p>
+          <div class="rounded-xl border px-4 py-3" style="border-color:${color}33;background:${color}0d;">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold" style="color:${color};">${findingDot(cls.label)} ${cls.label}</span>
+              <span class="text-sm font-medium text-slate-600 tnum">conf: ${fmtPct(cls.confidence)}</span>
+            </div>
+            <p class="text-sm text-slate-600 mt-1">→ ${RECOMMENDATION[cls.label] || ''}</p>
+          </div></div>`;
+      }
+      return `<div>
+        <p class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-1.5">Polyp #${p.id ?? idx + 1}</p>
+        <div class="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex items-center justify-between">
+          <span class="text-sm font-semibold text-slate-600">⚪ Polyp detected</span>
+          <span class="text-sm font-medium text-slate-500 tnum">conf: ${fmtPct(p.detection_confidence)}</span>
+        </div></div>`;
+    }
+
+    // draw bbox + (WLI) label on a canvas ctx, coords in natural px
+    function drawBboxes(ctx, polyps, isWli, withLabel) {
+      const w = ctx.canvas.width;
+      const lw = Math.max(2, Math.round(w / 320));
+      const fs = Math.max(13, Math.round(w / 42));
+      ctx.lineWidth = lw;
+      ctx.font = `600 ${fs}px Inter, sans-serif`;
+      ctx.textBaseline = 'top';
+      polyps.forEach((p) => {
+        const cls = isWli ? p.classification : null;
+        const color = bboxColor(cls && cls.label);
+        const [x1, y1, x2, y2] = p.bbox;
+        ctx.strokeStyle = color;
+        ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+        if (withLabel && cls) {
+          const txt = `${cls.label} ${fmtPct(cls.confidence)}`;
+          const tw = ctx.measureText(txt).width;
+          const pad = Math.round(fs * 0.35);
+          const bh = fs + pad * 2;
+          const ty = Math.max(0, y1 - bh);
+          ctx.fillStyle = color;
+          ctx.fillRect(x1 - lw / 2, ty, tw + pad * 2, bh);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(txt, x1 + pad - lw / 2, ty + pad);
+        }
+      });
+    }
+
+    function setModalityTag(m) { $('resultModalityTag').textContent = `Modality: ${m}`; }
+
+    // ---- IMAGE result ----
+    async function renderImageResult(data) {
+      const isWli = data.modality === 'WLI';
+      const polyps = data.polyps || [];
+      if (polyps.length === 0) { goStep('stepSetup'); showSetupError(ERR.noPolyp); return; }
+
+      setModalityTag(data.modality);
+      hide($('resultVideo')); show($('resultImage'));
+
+      const [orig, mask] = await Promise.all([
+        loadImage(data.original_image, 'image/jpeg'),
+        loadImage(data.mask_overlay, 'image/png'),
+      ]);
+      const cv = $('imgCanvas');
+      cv.width = orig.naturalWidth; cv.height = orig.naturalHeight;
+      state.img = { orig, mask, polyps, isWli, ctx: cv.getContext('2d') };
+
+      $('opacitySlider').value = 50; $('opacityLabel').textContent = '50%';
+      renderImageCanvas(0.5);
+
+      $('imagePolypCount').textContent = `พบ polyp: ${polyps.length} จุด`;
+      const locked = $('imageLockedBox'), list = $('imagePolypList');
+      if (isWli) {
+        hide(locked);
+        list.innerHTML = polyps.map((p, i) => polypRowHTML(p, true, i)).join('');
+      } else {
+        locked.innerHTML = lockedBoxHTML(); show(locked);
+        list.innerHTML = '';
+      }
+      $('imageDisclaimer').innerHTML = disclaimerHTML();
+      goStep('stepResult');
+    }
+    function renderImageCanvas(op) {
+      const { orig, mask, polyps, isWli, ctx } = state.img;
+      if (!ctx) return;
+      ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+      ctx.globalAlpha = 1.0; ctx.drawImage(orig, 0, 0);
+      ctx.globalAlpha = op; ctx.drawImage(mask, 0, 0);
+      ctx.globalAlpha = 1.0; drawBboxes(ctx, polyps, isWli, true);
+    }
+
+    // ---- VIDEO result ----
+    let kfRenderers = [];
+    async function renderVideoResult(data) {
+      const isWli = data.modality === 'WLI';
+      const keyframes = (data.keyframes || []).slice().sort((a, b) => a.timestamp - b.timestamp);
+      if (keyframes.length === 0) { goStep('stepSetup'); showSetupError(ERR.noPolyp); return; }
+
+      setModalityTag(data.modality);
+      hide($('resultImage')); show($('resultVideo'));
+
+      const player = $('videoPlayer');
+      if (state.videoObjectUrl) URL.revokeObjectURL(state.videoObjectUrl);
+      state.videoObjectUrl = state.file ? URL.createObjectURL(state.file) : null;
+      if (state.videoObjectUrl) player.src = state.videoObjectUrl;
+
+      const duration = data.duration_seconds || 0;
+      $('videoDuration').textContent = `ความยาว ${fmtTime(duration)}`;
+      $('keyframeCount').textContent = `${keyframes.length} keyframes`;
+      $('videoOpacitySlider').value = 50; $('videoOpacityLabel').textContent = '50%';
+
+      const kfLabel = (kf) => {
+        if (!isWli) return null;
+        const ls = (kf.polyps || []).map((p) => p.classification && p.classification.label);
+        return ls.includes('Adenoma') ? 'Adenoma' : ls.includes('Hyperplastic') ? 'Hyperplastic' : null;
+      };
+
+      // timeline dots
+      const bar = $('timelineBar'); bar.innerHTML = '';
+      keyframes.forEach((kf) => {
+        const pct = duration ? Math.min(Math.max(kf.timestamp / duration * 100, 0), 100) : 0;
+        const dot = document.createElement('button');
+        dot.type = 'button'; dot.title = fmtTime(kf.timestamp);
+        dot.style.left = `calc(${pct}% - 7px)`;
+        dot.style.background = bboxColor(kfLabel(kf));
+        dot.className = 'absolute top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full ring-2 ring-white shadow transition hover:scale-125';
+        dot.addEventListener('click', (e) => { e.stopPropagation(); seekTo(kf.timestamp); });
+        bar.appendChild(dot);
+      });
+
+      // keyframe cards (each = canvas, composited at global slider opacity)
+      const rail = $('keyframeRail'); rail.innerHTML = '';
+      kfRenderers = [];
+      const globalOp = 0.5;
+      for (const kf of keyframes) {
+        const label = kfLabel(kf);
+        const firstP = (kf.polyps || [])[0];
+        const conf = label && firstP && firstP.classification ? firstP.classification.confidence
+                    : (firstP ? firstP.detection_confidence : null);
+        const color = bboxColor(label);
+
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = 'group shrink-0 w-44 rounded-2xl border border-slate-200 bg-white text-left shadow-card hover:shadow-card-hover hover:-translate-y-0.5 transition overflow-hidden';
+        card.innerHTML = `
+          <div class="canvas-bg h-28 flex items-center justify-center overflow-hidden">
+            <canvas class="kf-canvas h-full w-full object-cover"></canvas>
+          </div>
+          <div class="px-3 py-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-sm font-semibold" style="color:${color};">${label ? findingDot(label) + ' ' + label : '⚪ Polyp'}</span>
+              <span class="text-xs font-medium text-slate-400 tnum">${fmtTime(kf.timestamp)}</span>
+            </div>
+            ${conf != null ? `<p class="text-xs text-slate-500 mt-0.5 tnum">conf: ${fmtPct(conf)}</p>` : ''}
+          </div>`;
+        card.addEventListener('click', () => { seekTo(kf.timestamp); openModal(kf, isWli); });
+        rail.appendChild(card);
+
+        const canvas = card.querySelector('.kf-canvas');
+        const [orig, mask] = await Promise.all([
+          loadImage(kf.original_frame, 'image/jpeg'),
+          loadImage(kf.mask_overlay, 'image/png'),
+        ]);
+        canvas.width = orig.naturalWidth; canvas.height = orig.naturalHeight;
+        const ctx = canvas.getContext('2d');
+        const render = (op) => {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.globalAlpha = 1.0; ctx.drawImage(orig, 0, 0);
+          ctx.globalAlpha = op; ctx.drawImage(mask, 0, 0);
+          ctx.globalAlpha = 1.0; drawBboxes(ctx, kf.polyps || [], isWli, false);
+        };
+        render(globalOp);
+        kfRenderers.push(render);
+      }
+
+      $('videoDisclaimer').innerHTML = disclaimerHTML();
+      goStep('stepResult');
+    }
+    function renderAllCards(op) { kfRenderers.forEach((r) => r(op)); }
+
+    function seekTo(ts) {
+      const p = $('videoPlayer'); if (!p.src) return;
+      try { p.currentTime = ts; p.play().catch(() => {}); } catch (e) {}
+    }
+    function timelineClick(e) {
+      const p = $('videoPlayer'); const dur = p.duration;
+      if (!dur || !isFinite(dur)) return;
+      const r = $('timelineBar').getBoundingClientRect();
+      seekTo(Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * dur);
+    }
+
+    // ---- modal (independent opacity slider) ----
+    let modalRender = null;
+    async function openModal(kf, isWli) {
+      $('modalTitle').textContent = `Frame @ ${fmtTime(kf.timestamp)}`;
+      const polyps = kf.polyps || [];
+      $('modalPolypCount').textContent = `Polyp detected: ${polyps.length} จุด`;
+      $('modalPolypList').innerHTML = polyps.map((p, i) => polypRowHTML(p, isWli, i)).join('');
+      $('modalOpacitySlider').value = 50; $('modalOpacityLabel').textContent = '50%';
+
+      const cv = $('modalCanvas');
+      const [orig, mask] = await Promise.all([
+        loadImage(kf.original_frame, 'image/jpeg'),
+        loadImage(kf.mask_overlay, 'image/png'),
+      ]);
+      cv.width = orig.naturalWidth; cv.height = orig.naturalHeight;
+      const ctx = cv.getContext('2d');
+      modalRender = (op) => {
+        ctx.clearRect(0, 0, cv.width, cv.height);
+        ctx.globalAlpha = 1.0; ctx.drawImage(orig, 0, 0);
+        ctx.globalAlpha = op; ctx.drawImage(mask, 0, 0);
+        ctx.globalAlpha = 1.0; drawBboxes(ctx, polyps, isWli, true);
+      };
+      modalRender(0.5);
+      const m = $('modal'); show(m); m.classList.add('flex');
+    }
+    function closeModal() { const m = $('modal'); hide(m); m.classList.remove('flex'); modalRender = null; }
+
+    function restart() {
+      closeModal(); clearFile(); clearSetupError(); goStep('stepSetup');
+    }
+
+    // ---- init ----
+    function init() {
+      renderModalities();
+      setUploadLocked(true);          // locked until a modality is chosen
+      checkHealth();
+      setInterval(checkHealth, 15000);
+
+      $('fileInput').addEventListener('change', (e) => handleFile(e.target.files[0]));
+      $('clearFileBtn').addEventListener('click', (e) => { e.stopPropagation(); clearFile(); });
+      $('sampleBtn').addEventListener('click', loadSample);
+      $('analyzeBtn').addEventListener('click', analyze);
+      $('restartBtn').addEventListener('click', restart);
+
+      $('opacitySlider').addEventListener('input', (e) => {
+        const v = +e.target.value; $('opacityLabel').textContent = v + '%'; renderImageCanvas(v / 100);
+      });
+      $('videoOpacitySlider').addEventListener('input', (e) => {
+        const v = +e.target.value; $('videoOpacityLabel').textContent = v + '%'; renderAllCards(v / 100);
+      });
+      $('modalOpacitySlider').addEventListener('input', (e) => {
+        const v = +e.target.value; $('modalOpacityLabel').textContent = v + '%'; if (modalRender) modalRender(v / 100);
+      });
+
+      const dz = $('dropZone');
+      ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => {
+        e.preventDefault(); if (!state.modality) return;
+        dz.classList.add('border-sky-400', 'bg-sky-50/60');
+      }));
+      ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => {
+        e.preventDefault(); dz.classList.remove('border-sky-400', 'bg-sky-50/60');
+      }));
+      dz.addEventListener('drop', (e) => {
+        if (!state.modality) return;
+        if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+      });
+
+      $('timelineBar').addEventListener('click', timelineClick);
+      $('modalClose').addEventListener('click', closeModal);
+      $('modalBackdrop').addEventListener('click', closeModal);
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+    }
+    document.addEventListener('DOMContentLoaded', init);
+  </script>
+</body>
+</html>
