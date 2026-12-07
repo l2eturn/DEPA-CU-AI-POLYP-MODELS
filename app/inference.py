@@ -1,12 +1,12 @@
-"""PolypDB CADe — local inference pipeline (Model 1 + Model 2).
+"""Two-stage inference pipeline.
 
-Reuses the proven logic from:
-  - validiate_model1/infer.py        (YOLO11s-seg detection + mask area)
-  - model2/scripts/04_integration.py (EfficientNet-B0 crop -> classify)
+Stage 1 (detector):   YOLO11s-seg  -> bounding box + segmentation mask per polyp
+Stage 2 (classifier): EfficientNet-B0 on the box crop -> Adenoma / Hyperplastic
 
 Both models are loaded ONCE (see main.py lifespan) and reused per request.
-Keep CONF and the Model 2 preprocessing identical to those source files so
-local results match the ModelArts service (customize_service.py).
+Keep CONF and the classifier preprocessing identical to training
+(training/train_detector.py, training/train_classifier.py) and to
+deploy/modelarts/customize_service.py so all three give the same results.
 """
 import os
 from pathlib import Path
@@ -29,16 +29,18 @@ RECOMMENDATION = {
     None: "Polyp detected",
 }
 
-# Resolve weights relative to the repo, overridable by env vars.
-# _REPO_ROOT = .../huawei_model_art/  — both models live in model/ (self-contained)
+# Weights live in <repo>/weights/, overridable by env vars.
+# The seg model is the default because the UI draws masks and reports mask area;
+# the YOLOv8s detect baseline (weights/baseline_yolov8s_det.pt) gives boxes only.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
-M1_PATH = os.environ.get("POLYP_M1_PATH", str(_REPO_ROOT / "model" / "best.pt"))
+M1_PATH = os.environ.get("POLYP_M1_PATH",
+                         str(_REPO_ROOT / "weights" / "polyp_yolo11s_seg.pt"))
 M2_PATH = os.environ.get("POLYP_M2_PATH",
-                         str(_REPO_ROOT / "model" / "best_classifier.pth"))
+                         str(_REPO_ROOT / "weights" / "classifier_effnetb0.pth"))
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
-# Identical to model2/scripts/04_integration.py
+# Must match the eval transform in training/train_classifier.py
 _clf_tf = transforms.Compose([
     transforms.ToTensor(),
     transforms.Resize(224), transforms.CenterCrop(224),

@@ -1,11 +1,11 @@
 """Render helpers for the CADe results.
 
-Two outputs are produced for the frontend (fix_frontend_1.md v2):
+Two outputs are produced for the frontend:
   - original image (jpeg)        : untouched frame
   - mask_overlay (transparent PNG): ONLY the colour-coded segmentation masks,
     on a transparent background. The frontend composites it over the original
     at the user's chosen opacity, and draws bbox + labels itself at full
-    opacity (spec req #7 — bbox must not fade with the slider).
+    opacity (the bbox must not fade with the opacity slider).
 
 Colour code (mask fill), matching the frontend bbox colours:
   Adenoma       -> red   #EF4444

@@ -1,2 +1,13 @@
-*.md
+# data is downloaded from Kaggle, never committed
+data/
+runs/
+*.cache
 
+# python
+__pycache__/
+*.pyc
+.venv/
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store

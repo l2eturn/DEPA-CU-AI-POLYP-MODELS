@@ -1,7 +1,8 @@
 """
 ModelArts inference code for PolypDB Model 1 (YOLO11s-seg).
 File name MUST stay 'customize_service.py' (Huawei requirement).
-Goes inside the OBS folder named 'model/' together with best.pt and config.json.
+Upload to the OBS folder named 'model/' together with config.json and the detector
+weights renamed to best.pt (cp weights/polyp_yolo11s_seg.pt <obs>/model/best.pt).
 """
 import cv2
 import numpy as np

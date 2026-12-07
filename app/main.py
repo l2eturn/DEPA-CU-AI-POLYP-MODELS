@@ -1,9 +1,9 @@
-"""PolypDB CADe — FastAPI backend (local server, Track A).
+"""PolypDB CADe — FastAPI backend (local demo server).
 
-Implements the API contract from frontend_spec.md and serves the SPA.
+Serves the single-page UI in static/ and a small JSON API.
 
 Run:
-    cd backend
+    cd app
     uvicorn main:app --host 0.0.0.0 --port 8000
     # open http://localhost:8000
 
@@ -65,7 +65,7 @@ def _b64_mask_png(h, w, polyps) -> str:
 
 
 def _polyps_to_spec(internal_polyps):
-    """Map inference.py polyps -> fix_frontend_1.md polyp shape."""
+    """Map inference.py polyps -> the polyp shape the frontend expects."""
     out = []
     for i, p in enumerate(internal_polyps):
         cls = None
